@@ -13,7 +13,6 @@ const ICON = {
   fb: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.87.25-1.46 1.5-1.46h1.6V4.46A21 21 0 0 0 14.3 4.3c-2.3 0-3.8 1.4-3.8 3.96v2.24H7.9v3h2.6V21z"/></svg>',
   dir: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
   save: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>',
-  upi: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20"/><path d="M6 15h4"/></svg>',
 };
 
 const BASE_CSS = `
@@ -52,12 +51,6 @@ h1{margin:0;font:700 24px/1.2 Georgia,"Times New Roman",serif;letter-spacing:.00
 .grid a{display:flex;flex-direction:column;align-items:center;gap:7px;text-decoration:none;font-size:13px;font-weight:600;color:#3a3236}
 .grid i{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:#fff;color:var(--c);box-shadow:0 8px 18px -14px rgba(40,20,20,.6)}
 .grid i svg{width:24px;height:24px}
-.upi{margin-top:24px;background:#fff;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
-.upi .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.upi a.pay{flex:1;min-width:160px;display:flex;gap:8px;align-items:center;justify-content:center;text-decoration:none;background:var(--c);color:#fff;font-weight:700;padding:12px;border-radius:12px}
-.upi a.pay svg{width:20px;height:20px}
-.upi code{font:600 14px ui-monospace,Menlo,monospace;background:#f6f1ea;padding:8px 10px;border-radius:8px;overflow-wrap:anywhere}
-.upi button{border:1px solid #ddd2c4;background:#fff;border-radius:8px;padding:8px 12px;font:600 13px system-ui,sans-serif;cursor:pointer}
 .addr{margin:22px 0 0;text-align:center;color:#6c6467;font-size:14px}
 .foot{margin:28px 0 0;text-align:center;color:#9a9094;font-size:12px}
 `;
@@ -76,7 +69,6 @@ export function shopPage(s, code, links) {
 
   const grid = items.map(([label, href, icon]) =>
     `<a href="${esc(href)}"${/^https:/.test(href) ? ' target="_blank" rel="noopener"' : ""}><i>${icon}</i>${esc(label)}</a>`).join("");
-  const upiLink = s.upi_id ? `upi://pay?pa=${encodeURIComponent(s.upi_id)}&pn=${encodeURIComponent(s.name)}&cu=INR` : "";
 
   const body = `
 <header class="hero" style="--c:${c}">
@@ -92,15 +84,10 @@ export function shopPage(s, code, links) {
     <small>Opens Google's review box</small>
   </a>` : ""}
   ${grid ? `<nav class="grid" aria-label="Contact">${grid}</nav>` : ""}
-  ${upiLink ? `<section class="upi" aria-label="Pay">
-    <div class="row"><a class="pay" href="${esc(upiLink)}">${ICON.upi}Pay with UPI</a></div>
-    <div class="row"><code id="upi">${esc(s.upi_id)}</code><button type="button" id="copy">Copy UPI ID</button></div>
-  </section>` : ""}
   ${s.address ? `<p class="addr">${esc(s.address)}</p>` : ""}
   <p class="foot">Review card · The Growth Step</p>
 </main>`;
-  const script = upiLink ? `document.getElementById("copy").onclick=function(){var t=document.getElementById("upi").textContent,b=this;(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent="Copied"},function(){var r=document.createRange();r.selectNodeContents(document.getElementById("upi"));var s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent="Selected, now copy"})}` : "";
-  return page(`${s.name} · Leave a review`, body, { css: SHOP_CSS, script });
+  return page(`${s.name} · Leave a review`, body, { css: SHOP_CSS });
 }
 
 const SIMPLE_CSS = `
@@ -266,7 +253,7 @@ export function adminResult({ title, shop, codes = [], setupUrl, origin, moved =
   </section>
   ${setupUrl ? `<section class="card">
     <h2>Send this to the shop owner</h2>
-    <p class="hint" style="margin-top:0">They add their phone, WhatsApp, Instagram, Facebook, address and UPI. The link works for 14 days.</p>
+    <p class="hint" style="margin-top:0">They add their phone, WhatsApp, Instagram, Facebook and address. The link works for 14 days.</p>
     <div class="copy"><input id="su" type="text" readonly value="${esc(setupUrl)}"><button class="btn light" type="button" id="cp">Copy</button><a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">Send on WhatsApp</a></div>
   </section>` : ""}
   <p><a class="btn light" href="/admin">Back to dashboard</a> <a class="btn light" href="/admin/shop/${shop.id}">Edit shop details myself</a></p>`,
@@ -288,8 +275,6 @@ function shopFields(s, colors, admin) {
     </div>
     <label for="address">Address (optional)</label><input id="address" name="address" type="text" maxlength="200" value="${esc(s.address)}">
     <label for="sells">What do you sell? (optional)</label><input id="sells" name="sells" type="text" maxlength="120" placeholder="e.g. Sarees, Suits, Dupattas" value="${esc(s.sells)}">
-    <label for="upi_id">UPI ID for payments (optional)</label><input id="upi_id" name="upi_id" type="text" maxlength="60" placeholder="yourshop@ybl" value="${esc(s.upi_id)}">
-    <p class="hint">A business UPI ID works best. Customers can tap "Pay with UPI" on your page.</p>
     <label>Page colour</label>
     <div class="swatches">${colors.map((c) => `<label style="background:${c}"><input type="radio" name="color" value="${c}" ${(s.color || colors[0]) === c ? "checked" : ""} aria-label="Colour ${c}"><span></span></label>`).join("")}</div>
     ${admin ? `

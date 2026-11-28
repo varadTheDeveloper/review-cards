@@ -8,7 +8,7 @@ connected to a shop in the admin page, and from then on it opens that shop's pag
 
 - **Option B (ready-made):** opens a simple page: one big "Write a review" button that goes
   straight to Google's review box, plus WhatsApp, Call, Instagram, Facebook, Directions,
-  Save contact and UPI payment.
+  and Save contact.
 - **Option C (custom):** the card redirects to the shop's own custom page. A B card can be
   upgraded to C later without reprinting.
 - A card that is not connected yet says "This card isn't set up yet".
@@ -20,7 +20,7 @@ connected to a shop in the admin page, and from then on it opens that shop's pag
    `0003-0005`), paste the shop's Google Maps share link (Maps app → shop → Share →
    Copy link), choose B or C, press Activate.
 3. Press **Send on WhatsApp** to send the shop owner their setup link. They fill in their
-   phone, WhatsApp, Instagram, Facebook, address, what they sell and UPI ID. The link works
+   phone, WhatsApp, Instagram, Facebook, address and what they sell. The link works
    for 14 days; make a new one from the Shops list any time.
 4. More cards for the same shop: activate more numbers and choose **Existing shop**.
 5. **Back to shelf** disconnects a card so it can be sold again.

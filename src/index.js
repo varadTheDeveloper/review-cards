@@ -248,7 +248,6 @@ function cleanShopFields(f, colors, isAdmin = false) {
     facebook: handle("facebook"),
     address: str("address", 200),
     sells: str("sells", 120),
-    upi_id: str("upi_id", 60).toLowerCase(),
     color: colors.includes(str("color", 7)) ? str("color", 7) : colors[0],
   };
   const p = digits("phone");
@@ -264,7 +263,6 @@ function cleanShopFields(f, colors, isAdmin = false) {
   if (!v.name) return { error: "Please enter the shop name.", values: v };
   if (p && p.length < 10) return { error: "The mobile number needs 10 digits.", values: v };
   if (w && w.length < 10) return { error: "The WhatsApp number needs 10 digits.", values: v };
-  if (v.upi_id && !/^[\w.\-]{2,}@[a-z]{2,}$/.test(v.upi_id)) return { error: "That UPI ID doesn't look right. It looks like name@bank.", values: v };
   if (isAdmin && v.product === "C" && !/^https:\/\/\S+$/.test(v.page_url)) return { error: "A custom page (C) needs its https:// link.", values: v };
   return { values: v };
 }
