@@ -42,7 +42,8 @@ The admin locks for 15 minutes after 8 wrong PINs.
 
    This writes `print/out/Review-Cards-0011-0100.zip` with exact 4×4 in PDFs, 3 mm bleed
    PDFs, one merged PDF of each kind, PNG previews, the NFC link list (CSV) and a README for
-   the manufacturer. The design is `print/card.html` (burgundy + rose gold, demo design).
+   the manufacturer, in two colour versions (white and black). The design is
+   `print/card.html` ("Review & Connect", gold frame).
 
 Tell the manufacturer: use the QR in the file as it is (no dynamic QR), write each card's own
 link to its NFC tag (NTAG213/215), and lock the tags.
