@@ -52,7 +52,8 @@ h1{margin:0;font:700 24px/1.2 Georgia,"Times New Roman",serif;letter-spacing:.00
 .grid i{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:#fff;color:var(--c);box-shadow:0 8px 18px -14px rgba(40,20,20,.6)}
 .grid i svg{width:24px;height:24px}
 .addr{margin:22px 0 0;text-align:center;color:#6c6467;font-size:14px}
-.foot{margin:28px 0 0;text-align:center;color:#9a9094;font-size:12px}
+.foot{margin:28px 0 0;text-align:center;color:#8a8084;font-size:13px}
+.foot a{color:inherit;font-weight:600;text-decoration:none;white-space:nowrap}
 `;
 
 export function shopPage(s, code, links) {
@@ -85,7 +86,7 @@ export function shopPage(s, code, links) {
   </a>` : ""}
   ${grid ? `<nav class="grid" aria-label="Contact">${grid}</nav>` : ""}
   ${s.address ? `<p class="addr">${esc(s.address)}</p>` : ""}
-  <p class="foot">Review card · The Growth Step</p>
+  <p class="foot">by The Growth Step · <a href="tel:+918237173149">82371 73149</a></p>
 </main>`;
   return page(`${s.name} · Leave a review`, body, { css: SHOP_CSS });
 }
