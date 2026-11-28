@@ -1,0 +1,18 @@
+{
+  "name": "review-cards",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Ready-made review cards: numbered QR/NFC cards that a PIN-protected admin page connects to shops.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "print": "node print/render.cjs"
+  },
+  "dependencies": {
+    "qrcode-generator": "1.4.4"
+  },
+  "devDependencies": {
+    "wrangler": "^4.168.0"
+  }
+}
