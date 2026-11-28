@@ -86,7 +86,7 @@ export function shopPage(s, code, links) {
   </a>` : ""}
   ${grid ? `<nav class="grid" aria-label="Contact">${grid}</nav>` : ""}
   ${s.address ? `<p class="addr">${esc(s.address)}</p>` : ""}
-  <p class="foot">by The Growth Step · <a href="tel:+918237173149">82371 73149</a></p>
+  <p class="foot">by The Growth Step · <a href="https://wa.me/918237173149?text=Hi%20The%20Growth%20Step%2C%20I%20saw%20your%20review%20card%20and%20I%27d%20like%20one%20for%20my%20business." target="_blank" rel="noopener">82371 73149</a></p>
 </main>`;
   return page(`${s.name} · Leave a review`, body, { css: SHOP_CSS });
 }
