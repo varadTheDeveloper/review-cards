@@ -1,0 +1,339 @@
+// Review cards: numbered QR/NFC cards that a PIN-protected admin page connects to shops.
+//
+//   /c/0001            customer scans a card -> shop page (B) or custom page (C)
+//   /c/0001/contact.vcf  "Save contact" for that shop
+//   /admin             your dashboard (PIN)
+//   /setup/<token>     shop owner fills in their own details (link expires)
+//   /qr/0001.svg       the card's QR code
+//
+// Data lives in Cloudflare D1 (binding DB). Secrets: ADMIN_PIN, SESSION_SECRET.
+
+import qrcode from "qrcode-generator";
+import { resolveGoogleLink, reviewLink, directionsLink } from "./google.js";
+import { shopPage, notSetUpPage, notFoundPage, adminLogin, adminDashboard, adminResult, adminShopForm, setupForm, setupDone, qrPage, homePage, messagePage } from "./pages.js";
+
+const CARD_RE = /^\d{4}$/;
+const SETUP_DAYS = 14;
+const SESSION_HOURS = 12;
+const COLORS = ["#421D27", "#1f3b2d", "#14206a", "#7a2e1f", "#3b2a20", "#123c40"];
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+    try {
+      // Forms only work from our own pages (extra guard on top of the SameSite cookie).
+      if (request.method === "POST") {
+        const origin = request.headers.get("Origin");
+        if (origin && origin !== url.origin) return html(messagePage("Not allowed", "Please use the form on this site."), 403);
+      }
+      if (path === "/") return html(homePage());
+
+      let m;
+      if ((m = path.match(/^\/c\/(\d{4})$/))) return cardScan(env, ctx, m[1]);
+      if ((m = path.match(/^\/c\/(\d{4})\/contact\.vcf$/))) return cardContact(env, m[1]);
+      if ((m = path.match(/^\/qr\/(\d{4})\.svg$/))) return qrSvg(url, m[1]);
+      if ((m = path.match(/^\/setup\/([a-f0-9]{32})$/))) return request.method === "POST" ? setupSave(request, env, m[1]) : setupShow(env, m[1]);
+
+      if (path === "/admin/login" && request.method === "POST") return adminLoginPost(request, env);
+      if (path === "/admin/logout") return redirect("/admin", { "Set-Cookie": cookie("", 0) });
+      if (path === "/admin" || path.startsWith("/admin/")) {
+        if (!(await isLoggedIn(request, env))) return html(adminLogin(), 200, noStore());
+        return admin(request, env, url, path);
+      }
+      return html(notFoundPage(), 404);
+    } catch (err) {
+      console.error(err && err.stack || err);
+      return html(messagePage("Something went wrong", "Please try again in a moment."), 500);
+    }
+  },
+};
+
+// ---------------------------------------------------------------- customer side
+
+async function cardScan(env, ctx, code) {
+  const row = await env.DB.prepare(
+    `SELECT c.code, c.status, s.* FROM cards c LEFT JOIN shops s ON s.id = c.shop_id WHERE c.code = ?`
+  ).bind(code).first();
+  if (!row) return html(notFoundPage(), 404);
+  if (row.status !== "active" || !row.id) return html(notSetUpPage(code), 200, noStore());
+
+  ctx.waitUntil(env.DB.prepare(`UPDATE cards SET scans = scans + 1, last_scan_at = ? WHERE code = ?`).bind(now(), code).run());
+
+  if (row.product === "C" && row.page_url) return redirect(row.page_url, noStore(), 302);
+  return html(shopPage(row, code, { review: reviewLink(row), directions: directionsLink(row) }), 200, noStore());
+}
+
+async function cardContact(env, code) {
+  const s = await env.DB.prepare(
+    `SELECT s.* FROM cards c JOIN shops s ON s.id = c.shop_id WHERE c.code = ? AND c.status = 'active'`
+  ).bind(code).first();
+  if (!s) return html(notFoundPage(), 404);
+  const v = (x) => String(x || "").replace(/([,;\\])/g, "\\$1").replace(/\r?\n/g, " ");
+  const lines = ["BEGIN:VCARD", "VERSION:3.0", `N:;${v(s.name)};;;`, `FN:${v(s.name)}`, `ORG:${v(s.name)}`];
+  if (s.phone) lines.push(`TEL;TYPE=WORK,VOICE:${s.phone}`);
+  if (s.whatsapp && s.whatsapp !== s.phone) lines.push(`TEL;TYPE=CELL:${s.whatsapp}`);
+  if (s.address) lines.push(`ADR;TYPE=WORK:;;${v(s.address)};;;;`);
+  if (s.instagram) lines.push(`URL:https://www.instagram.com/${s.instagram}/`);
+  lines.push("END:VCARD");
+  const fname = (s.name || "contact").replace(/[^\w\- ]+/g, "").trim() || "contact";
+  return new Response(lines.join("\r\n") + "\r\n", {
+    headers: { "Content-Type": "text/vcard; charset=utf-8", "Content-Disposition": `attachment; filename="${fname}.vcf"` },
+  });
+}
+
+function qrSvg(url, code) {
+  const q = qrcode(0, "M");
+  q.addData(`${url.origin}/c/${code}`);
+  q.make();
+  const svg = q.createSvgTag({ cellSize: 10, margin: 4, scalable: true });
+  return new Response(svg, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
+}
+
+// ---------------------------------------------------------------- shop owner setup
+
+async function shopByToken(env, token) {
+  const s = await env.DB.prepare(`SELECT * FROM shops WHERE setup_token = ?`).bind(token).first();
+  if (!s || !s.setup_expires || s.setup_expires < now()) return null;
+  return s;
+}
+
+async function setupShow(env, token) {
+  const s = await shopByToken(env, token);
+  if (!s) return html(messagePage("This link has expired", "Please ask the person who gave you the card for a new setup link."), 410, noStore());
+  return html(setupForm(s, token, COLORS), 200, noStore());
+}
+
+async function setupSave(request, env, token) {
+  const s = await shopByToken(env, token);
+  if (!s) return html(messagePage("This link has expired", "Please ask the person who gave you the card for a new setup link."), 410, noStore());
+  const f = await request.formData();
+  const d = cleanShopFields(f, COLORS);
+  if (d.error) return html(setupForm({ ...s, ...d.values }, token, COLORS, d.error), 400, noStore());
+  await updateShop(env, s.id, d.values);
+  const card = await env.DB.prepare(`SELECT code FROM cards WHERE shop_id = ? AND status = 'active' ORDER BY code LIMIT 1`).bind(s.id).first();
+  return html(setupDone(d.values.name || s.name, card && card.code), 200, noStore());
+}
+
+// ---------------------------------------------------------------- admin
+
+async function admin(request, env, url, path) {
+  const post = request.method === "POST";
+  let m;
+  if (path === "/admin" && !post) return html(await dashboard(env, url), 200, noStore());
+  if (path === "/admin/activate" && post) return activate(request, env, url);
+  if (path === "/admin/cards/add" && post) return addCards(request, env);
+  if ((m = path.match(/^\/admin\/card\/(\d{4})\/off$/)) && post) {
+    await env.DB.prepare(`UPDATE cards SET status = 'blank', shop_id = NULL, activated_at = NULL WHERE code = ?`).bind(m[1]).run();
+    return redirect(`/admin?msg=${encodeURIComponent("Card " + m[1] + " is back on the shelf.")}`);
+  }
+  if ((m = path.match(/^\/admin\/card\/(\d{4})\/qr$/))) return html(qrPage(m[1], url.origin), 200, noStore());
+  if ((m = path.match(/^\/admin\/shop\/(\d+)$/))) {
+    const s = await env.DB.prepare(`SELECT * FROM shops WHERE id = ?`).bind(+m[1]).first();
+    if (!s) return redirect("/admin");
+    if (!post) return html(adminShopForm(s, COLORS), 200, noStore());
+    const f = await request.formData();
+    const d = cleanShopFields(f, COLORS, true);
+    if (d.error) return html(adminShopForm({ ...s, ...d.values }, COLORS, d.error), 400, noStore());
+    await updateShop(env, s.id, d.values);
+    return redirect(`/admin?msg=${encodeURIComponent("Saved " + (d.values.name || s.name) + ".")}`);
+  }
+  if ((m = path.match(/^\/admin\/shop\/(\d+)\/setup-link$/)) && post) {
+    const token = randomHex(16);
+    await env.DB.prepare(`UPDATE shops SET setup_token = ?, setup_expires = ? WHERE id = ?`).bind(token, now() + SETUP_DAYS * 86400, +m[1]).run();
+    const s = await env.DB.prepare(`SELECT * FROM shops WHERE id = ?`).bind(+m[1]).first();
+    return html(adminResult({ title: "New setup link", shop: s, setupUrl: `${url.origin}/setup/${token}`, origin: url.origin }), 200, noStore());
+  }
+  return redirect("/admin");
+}
+
+async function dashboard(env, url) {
+  const cards = (await env.DB.prepare(
+    `SELECT c.*, s.name AS shop_name, s.product FROM cards c LEFT JOIN shops s ON s.id = c.shop_id ORDER BY c.code`
+  ).all()).results;
+  const shops = (await env.DB.prepare(
+    `SELECT s.*, (SELECT COUNT(*) FROM cards c WHERE c.shop_id = s.id AND c.status = 'active') AS card_count,
+            (SELECT COALESCE(SUM(scans),0) FROM cards c WHERE c.shop_id = s.id) AS scan_total
+     FROM shops s ORDER BY s.updated_at DESC`
+  ).all()).results;
+  return adminDashboard({ cards, shops, msg: url.searchParams.get("msg") || "", err: url.searchParams.get("err") || "", origin: url.origin });
+}
+
+function parseCardList(text) {
+  const out = new Set();
+  for (const part of String(text || "").split(/[\s,]+/).filter(Boolean)) {
+    const r = part.match(/^(\d{1,4})-(\d{1,4})$/);
+    if (r) {
+      let a = +r[1], b = +r[2];
+      if (a > b) [a, b] = [b, a];
+      if (b - a > 200) return { error: "That range is too big. Activate at most 200 cards at once." };
+      for (let i = a; i <= b; i++) out.add(String(i).padStart(4, "0"));
+    } else if (/^\d{1,4}$/.test(part)) out.add(part.padStart(4, "0"));
+    else return { error: `"${part}" isn't a card number. Use numbers like 0003, or a range like 0003-0005.` };
+  }
+  if (!out.size) return { error: "Enter at least one card number." };
+  return { codes: [...out].sort() };
+}
+
+async function activate(request, env, url) {
+  const f = await request.formData();
+  const list = parseCardList(f.get("cards"));
+  const back = (msg) => redirect(`/admin?err=${encodeURIComponent(msg)}#activate`);
+  if (list.error) return back(list.error);
+
+  const placeholders = list.codes.map(() => "?").join(",");
+  const existing = (await env.DB.prepare(`SELECT c.code, c.status, s.name AS shop_name FROM cards c LEFT JOIN shops s ON s.id = c.shop_id WHERE c.code IN (${placeholders})`).bind(...list.codes).all()).results;
+  const missing = list.codes.filter((c) => !existing.some((e) => e.code === c));
+  if (missing.length) return back(`Card ${missing.join(", ")} doesn't exist yet. Add more cards first.`);
+  const busy = existing.filter((e) => e.status === "active");
+  const reassign = f.get("reassign") === "on";
+  if (busy.length && !reassign) return back(`Card ${busy.map((b) => b.code + " (" + b.shop_name + ")").join(", ")} is already active. Tick "move these cards" to reassign.`);
+
+  const product = f.get("product") === "C" ? "C" : "B";
+  const pageUrl = String(f.get("page_url") || "").trim();
+  if (product === "C" && !/^https:\/\/[^\s]+$/.test(pageUrl)) return back("For a custom page (C), paste its link starting with https://");
+
+  let shop;
+  const existingShopId = +f.get("shop_id") || 0;
+  if (f.get("shop_mode") === "existing" && existingShopId) {
+    shop = await env.DB.prepare(`SELECT * FROM shops WHERE id = ?`).bind(existingShopId).first();
+    if (!shop) return back("That shop wasn't found.");
+    if (product === "C") await env.DB.prepare(`UPDATE shops SET product = 'C', page_url = ?, updated_at = ? WHERE id = ?`).bind(pageUrl, now(), shop.id).run();
+  } else {
+    const g = await resolveGoogleLink(String(f.get("link") || ""));
+    if (g.error) return back(g.error);
+    const name = String(f.get("name") || "").trim().slice(0, 80) || g.name || "";
+    if (!name) return back("Couldn't read the shop's name from that link. Type the shop name too.");
+    const token = randomHex(16);
+    const t = now();
+    const res = await env.DB.prepare(
+      `INSERT INTO shops (name, place_id, review_url, product, page_url, color, setup_token, setup_expires, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(name, g.placeId || null, g.reviewUrl || null, product, product === "C" ? pageUrl : null, COLORS[0], token, t + SETUP_DAYS * 86400, t, t).run();
+    shop = await env.DB.prepare(`SELECT * FROM shops WHERE id = ?`).bind(res.meta.last_row_id).first();
+  }
+
+  const t = now();
+  await env.DB.batch(list.codes.map((code) =>
+    env.DB.prepare(`UPDATE cards SET shop_id = ?, status = 'active', activated_at = ? WHERE code = ?`).bind(shop.id, t, code)
+  ));
+  const setupUrl = shop.setup_token && shop.setup_expires > now() ? `${url.origin}/setup/${shop.setup_token}` : "";
+  return html(adminResult({ title: `Activated ${list.codes.length === 1 ? "card " + list.codes[0] : list.codes.length + " cards"}`, shop, codes: list.codes, setupUrl, origin: url.origin, moved: busy.map((b) => b.code) }), 200, noStore());
+}
+
+async function addCards(request, env) {
+  const f = await request.formData();
+  const n = Math.max(1, Math.min(500, parseInt(f.get("count"), 10) || 0));
+  const last = await env.DB.prepare(`SELECT code FROM cards ORDER BY code DESC LIMIT 1`).first();
+  const start = last ? parseInt(last.code, 10) + 1 : 1;
+  if (start + n - 1 > 9999) return redirect(`/admin?err=${encodeURIComponent("Card numbers only go up to 9999.")}`);
+  const t = now();
+  const stmts = [];
+  for (let i = start; i < start + n; i++) stmts.push(env.DB.prepare(`INSERT INTO cards (code, status, created_at) VALUES (?, 'blank', ?)`).bind(String(i).padStart(4, "0"), t));
+  await env.DB.batch(stmts);
+  const a = String(start).padStart(4, "0"), b = String(start + n - 1).padStart(4, "0");
+  return redirect(`/admin?msg=${encodeURIComponent(`Added cards ${a}${n > 1 ? "–" + b : ""}. Print them with the same links: /c/${a}…`)}`);
+}
+
+// ---------------------------------------------------------------- shop fields
+
+function cleanShopFields(f, colors, isAdmin = false) {
+  const str = (k, max) => String(f.get(k) || "").trim().slice(0, max);
+  const digits = (k) => String(f.get(k) || "").replace(/\D/g, "");
+  const handle = (k) => str(k, 200).replace(/^https?:\/\/(www\.)?(instagram|facebook)\.com\//i, "").replace(/^@/, "").replace(/[/?#].*$/, "").replace(/[^\w.\-]/g, "").slice(0, 60);
+  const v = {
+    name: str("name", 80),
+    phone: "", whatsapp: "",
+    instagram: handle("instagram"),
+    facebook: handle("facebook"),
+    address: str("address", 200),
+    sells: str("sells", 120),
+    upi_id: str("upi_id", 60).toLowerCase(),
+    color: colors.includes(str("color", 7)) ? str("color", 7) : colors[0],
+  };
+  const p = digits("phone");
+  if (p) v.phone = "+91" + p.slice(-10);
+  const w = f.get("same_whatsapp") === "on" ? p : digits("whatsapp");
+  if (w) v.whatsapp = "+91" + w.slice(-10);
+  if (isAdmin) {
+    v.product = f.get("product") === "C" ? "C" : "B";
+    v.page_url = str("page_url", 300);
+    const pid = str("place_id", 80);
+    if (pid) v.place_id = pid;
+  }
+  if (!v.name) return { error: "Please enter the shop name.", values: v };
+  if (p && p.length < 10) return { error: "The mobile number needs 10 digits.", values: v };
+  if (w && w.length < 10) return { error: "The WhatsApp number needs 10 digits.", values: v };
+  if (v.upi_id && !/^[\w.\-]{2,}@[a-z]{2,}$/.test(v.upi_id)) return { error: "That UPI ID doesn't look right. It looks like name@bank.", values: v };
+  if (isAdmin && v.product === "C" && !/^https:\/\/\S+$/.test(v.page_url)) return { error: "A custom page (C) needs its https:// link.", values: v };
+  return { values: v };
+}
+
+async function updateShop(env, id, v) {
+  const cols = Object.keys(v);
+  await env.DB.prepare(`UPDATE shops SET ${cols.map((c) => c + " = ?").join(", ")}, updated_at = ? WHERE id = ?`)
+    .bind(...cols.map((c) => v[c] === "" ? null : v[c]), now(), id).run();
+}
+
+// ---------------------------------------------------------------- admin login
+
+async function adminLoginPost(request, env) {
+  const ip = request.headers.get("CF-Connecting-IP") || "?";
+  const since = now() - 15 * 60;
+  const fails = await env.DB.prepare(`SELECT COUNT(*) AS n FROM auth_fails WHERE ip = ? AND ts > ?`).bind(ip, since).first();
+  if (fails.n >= 8) return html(adminLogin("Too many wrong tries. Wait 15 minutes and try again."), 429, noStore());
+  const f = await request.formData();
+  const pin = String(f.get("pin") || "");
+  if (!env.ADMIN_PIN || !(await sameText(pin, env.ADMIN_PIN))) {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO auth_fails (ip, ts) VALUES (?, ?)`).bind(ip, now()),
+      env.DB.prepare(`DELETE FROM auth_fails WHERE ts < ?`).bind(now() - 86400),
+    ]);
+    return html(adminLogin("Wrong PIN."), 401, noStore());
+  }
+  const exp = now() + SESSION_HOURS * 3600;
+  return redirect("/admin", { "Set-Cookie": cookie(`${exp}.${await hmac(env.SESSION_SECRET, String(exp))}`, SESSION_HOURS * 3600) });
+}
+
+async function isLoggedIn(request, env) {
+  const c = (request.headers.get("Cookie") || "").match(/(?:^|;\s*)gs_admin=([^;]+)/);
+  if (!c || !env.SESSION_SECRET) return false;
+  const [exp, sig] = c[1].split(".");
+  if (!exp || !sig || +exp < now()) return false;
+  return sameText(sig, await hmac(env.SESSION_SECRET, exp));
+}
+
+function cookie(value, maxAge) {
+  return `gs_admin=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+}
+
+async function hmac(secret, msg) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret || ""), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(msg));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// constant-time comparison via hashing both sides
+async function sameText(a, b) {
+  const h = async (x) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)));
+  const [x, y] = await Promise.all([h(String(a)), h(String(b))]);
+  let d = 0;
+  for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
+  return d === 0;
+}
+
+// ---------------------------------------------------------------- helpers
+
+function now() { return Math.floor(Date.now() / 1000); }
+function randomHex(bytes) { return [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, "0")).join(""); }
+function noStore() { return { "Cache-Control": "no-store" }; }
+function html(body, status = 200, headers = {}) {
+  return new Response(body, { status, headers: {
+    "Content-Type": "text/html; charset=utf-8",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    ...headers,
+  } });
+}
+function redirect(to, headers = {}, status = 303) { return new Response(null, { status, headers: { Location: to, ...headers } }); }
