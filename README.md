@@ -29,6 +29,26 @@ connected to a shop in the admin page, and from then on it opens that shop's pag
 
 The admin locks for 15 minutes after 8 wrong PINs.
 
+## Resellers
+
+Resellers get their own login and only see and activate the cards you give them.
+
+1. Admin → **Add a reseller**: name, mobile, login ID (e.g. `ramesh.pune`). A password is made
+   automatically and shown once, with a **Send on WhatsApp** button (link, login ID, password).
+2. Admin → **Give cards to a reseller**: e.g. `0011-0015, 0036-0040` → Ramesh. "Nobody" puts cards
+   back in your own stock.
+3. The reseller opens the same admin link, enters their **login ID + password** and can:
+   activate their cards for a shop (Google Maps link), send the owner the setup link, edit their
+   shops, put their cards back on the shelf and download QR codes.
+   They can't see other cards or shops, add card numbers, make custom (C) pages or manage resellers.
+4. **New password** makes a fresh one (the old one stops working). **Switch off** blocks the
+   reseller at once; their cards keep working for customers.
+
+The owner logs in with the Login ID field empty and the PIN.
+
+Database change for existing installs: `npx wrangler d1 execute review-cards --remote --file=migrations/0002_resellers.sql`
+(already applied to the live database on 14 Dec 2026).
+
 ## Printing a new batch
 
 1. In admin → **Add more cards**, add e.g. 90 (cards 0011–0100 are created).
