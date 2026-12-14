@@ -52,7 +52,8 @@ h1{margin:0;font:700 24px/1.2 Georgia,"Times New Roman",serif;letter-spacing:.00
 .grid i{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:#fff;color:var(--c);box-shadow:0 8px 18px -14px rgba(40,20,20,.6)}
 .grid i svg{width:24px;height:24px}
 .addr{margin:22px 0 0;text-align:center;color:#6c6467;font-size:14px}
-.foot{margin:28px 0 0;text-align:center;color:#9a9094;font-size:12px}
+.foot{margin:28px 0 0;text-align:center;color:#8a8084;font-size:13px}
+.foot a{color:inherit;font-weight:600;text-decoration:none;white-space:nowrap}
 `;
 
 export function shopPage(s, code, links) {
@@ -85,7 +86,7 @@ export function shopPage(s, code, links) {
   </a>` : ""}
   ${grid ? `<nav class="grid" aria-label="Contact">${grid}</nav>` : ""}
   ${s.address ? `<p class="addr">${esc(s.address)}</p>` : ""}
-  <p class="foot">Review card · The Growth Step</p>
+  <p class="foot">by The Growth Step · <a href="https://wa.me/918237173149?text=Hi%20The%20Growth%20Step%2C%20I%20saw%20your%20review%20card%20and%20I%27d%20like%20one%20for%20my%20business." target="_blank" rel="noopener">82371 73149</a></p>
 </main>`;
   return page(`${s.name} · Leave a review`, body, { css: SHOP_CSS });
 }
@@ -153,20 +154,24 @@ td.num{font-variant-numeric:tabular-nums}
 .swatches input:checked+span{position:absolute;inset:-6px;border-radius:50%;border:2px solid #1d1a1c}
 `;
 
-function adminShell(title, inner, script = "") {
-  return page(title, `<header class="top"><div class="in"><b>Review cards</b><span><a href="/admin">Dashboard</a> · <a href="/admin/logout">Log out</a></span></div></header><div class="page">${inner}</div>`, { css: ADMIN_CSS, script });
+function adminShell(title, inner, script = "", who = null) {
+  const label = who && who.role === "r" ? `Review cards · ${esc(who.name)}` : "Review cards";
+  return page(title, `<header class="top"><div class="in"><b>${label}</b><span><a href="/admin">Dashboard</a> · <a href="/admin/logout">Log out</a></span></div></header><div class="page">${inner}</div>`, { css: ADMIN_CSS, script });
 }
 
 export function adminLogin(error = "") {
   return page("Review cards · Admin", `<div class="wrap"><form class="box" method="post" action="/admin/login" style="text-align:left">
-    <h1 style="text-align:center">Review cards</h1><p style="text-align:center">Enter your PIN</p>
+    <h1 style="text-align:center">Review cards</h1><p style="text-align:center">Log in</p>
     ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
-    <label for="pin">PIN</label><input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" required autofocus>
+    <label for="username">Reseller login ID</label><input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. ramesh.pune">
+    <p class="hint">Owner: leave this empty and enter your PIN below.</p>
+    <label for="pin">Password or PIN</label><input id="pin" name="pin" type="password" autocomplete="current-password" required>
     <p style="margin-top:14px"><button class="btn" type="submit" style="width:100%">Open dashboard</button></p>
   </form></div>`, { css: SIMPLE_CSS + ADMIN_CSS });
 }
 
-export function adminDashboard({ cards, shops, msg, err }) {
+export function adminDashboard({ cards, shops, resellers = [], who = { role: "a" }, msg, err }) {
+  const owner = who.role === "a";
   const active = cards.filter((c) => c.status === "active").length;
   const scans = cards.reduce((a, c) => a + (c.scans || 0), 0);
   const shopOptions = shops.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
@@ -174,6 +179,7 @@ export function adminDashboard({ cards, shops, msg, err }) {
     <td class="num"><b>${esc(c.code)}</b></td>
     <td>${c.status === "active" ? '<span class="pill on">Active</span>' : '<span class="pill off">On shelf</span>'}</td>
     <td>${c.shop_name ? esc(c.shop_name) : "—"}</td>
+    ${owner ? `<td>${c.reseller_name ? esc(c.reseller_name) : '<span class="hint">You</span>'}</td>` : ""}
     <td>${c.status === "active" ? (c.product === "C" ? "Custom (C)" : "Ready-made (B)") : "—"}</td>
     <td class="num">${c.scans || 0}</td>
     <td><div class="actions">
@@ -182,10 +188,49 @@ export function adminDashboard({ cards, shops, msg, err }) {
       <form method="post" action="/admin/card/${esc(c.code)}/off" onsubmit="return confirm('Put card ${esc(c.code)} back on the shelf?')"><button class="btn light small" type="submit">Back to shelf</button></form>` : ""}
     </div></td></tr>`).join("");
   const shopRows = shops.map((s) => `<tr>
-    <td><b>${esc(s.name)}</b></td><td>${s.product === "C" ? "Custom (C)" : "Ready-made (B)"}</td>
+    <td><b>${esc(s.name)}</b>${owner && s.reseller_name ? `<br><span class="hint">via ${esc(s.reseller_name)}</span>` : ""}</td><td>${s.product === "C" ? "Custom (C)" : "Ready-made (B)"}</td>
     <td class="num">${s.card_count}</td><td class="num">${s.scan_total}</td>
     <td><div class="actions"><a class="btn light small" href="/admin/shop/${s.id}">Edit</a>
       <form method="post" action="/admin/shop/${s.id}/setup-link"><button class="btn light small" type="submit">Owner setup link</button></form></div></td></tr>`).join("");
+
+  const resellerOptions = resellers.filter((r) => r.active).map((r) => `<option value="${r.id}">${esc(r.name)} (${esc(r.username)})</option>`).join("");
+  const resellerRows = resellers.map((r) => `<tr>
+    <td><b>${esc(r.name)}</b>${r.phone ? `<br><span class="hint">${esc(r.phone)}</span>` : ""}</td>
+    <td><code>${esc(r.username)}</code></td>
+    <td class="num">${r.card_count}</td><td class="num">${r.active_count}</td><td class="num">${r.scan_total}</td>
+    <td>${r.active ? '<span class="pill on">Active</span>' : '<span class="pill off">Off</span>'}</td>
+    <td><div class="actions">
+      <form method="post" action="/admin/resellers/${r.id}/password" onsubmit="return confirm('Make a new password for ${esc(r.name)}? The old one stops working.')"><button class="btn light small" type="submit">New password</button></form>
+      <form method="post" action="/admin/resellers/${r.id}/toggle" onsubmit="return confirm('${r.active ? "Switch off" : "Switch on"} ${esc(r.name)}?')"><button class="btn light small" type="submit">${r.active ? "Switch off" : "Switch on"}</button></form>
+    </div></td></tr>`).join("");
+
+  const resellerSection = owner ? `
+  <section class="card" id="resellers"><h2>Resellers</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Reseller</th><th>Login ID</th><th>Cards</th><th>Active</th><th>Scans</th><th>Status</th><th></th></tr></thead>
+      <tbody>${resellerRows || '<tr><td colspan="7">No resellers yet. Add one below.</td></tr>'}</tbody></table></div>
+  </section>
+
+  <form class="card" method="post" action="/admin/resellers/assign">
+    <h2>Give cards to a reseller</h2>
+    <p class="hint" style="margin:0 0 4px">They can then activate these cards themselves. Their shops stay theirs.</p>
+    <label for="as_cards">Card number(s)</label>
+    <input id="as_cards" name="cards" type="text" inputmode="numeric" placeholder="e.g. 0011-0015, 0036-0040" required>
+    <label for="as_r">Reseller</label>
+    <select id="as_r" name="reseller_id">${resellerOptions}<option value="0">Nobody (back to my own stock)</option></select>
+    <p style="margin:16px 0 0"><button class="btn" type="submit">Give cards</button></p>
+  </form>
+
+  <form class="card" method="post" action="/admin/resellers/add">
+    <h2>Add a reseller</h2>
+    <div class="row2">
+      <div><label for="r_name">Name</label><input id="r_name" name="name" type="text" maxlength="80" required placeholder="Ramesh Patil"></div>
+      <div><label for="r_phone">Mobile (optional)</label><input id="r_phone" name="phone" type="tel" inputmode="tel" placeholder="98765 43210"></div>
+    </div>
+    <label for="r_user">Login ID</label><input id="r_user" name="username" type="text" required autocapitalize="none" spellcheck="false" placeholder="ramesh.pune" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,29}">
+    <p class="hint">A password is made for them automatically. You'll see it once, with a WhatsApp button to send it.</p>
+    <p style="margin:16px 0 0"><button class="btn" type="submit">Add reseller</button></p>
+  </form>` : "";
 
   return adminShell("Review cards · Dashboard", `
   ${msg ? `<p class="msg" role="status">${esc(msg)}</p>` : ""}
@@ -215,30 +260,32 @@ export function adminDashboard({ cards, shops, msg, err }) {
       <label for="shop_id">Choose shop</label>
       <select id="shop_id" name="shop_id">${shopOptions}</select>
     </div>
-    <label>Product</label>
+    ${owner ? `<label>Product</label>
     <div class="choice">
       <label><input type="radio" name="product" value="B" checked> Ready-made page (B)</label>
       <label><input type="radio" name="product" value="C"> Custom page (C)</label>
     </div>
-    <div id="cPage" hidden><label for="page_url">Custom page link</label><input id="page_url" name="page_url" type="url" placeholder="https://client-review.thegrowthstep.workers.dev/"></div>
+    <div id="cPage" hidden><label for="page_url">Custom page link</label><input id="page_url" name="page_url" type="url" placeholder="https://client-review.thegrowthstep.workers.dev/"></div>` : `<input type="hidden" name="product" value="B">`}
     <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" name="reassign"> Move these cards even if they're active for another shop</label>
     <p style="margin:16px 0 0"><button class="btn" type="submit">Activate</button></p>
   </form>
 
-  <section class="card"><h2>Cards</h2><div class="tbl"><table>
-    <thead><tr><th>Card</th><th>Status</th><th>Shop</th><th>Product</th><th>Scans</th><th></th></tr></thead>
-    <tbody>${cardRows || '<tr><td colspan="6">No cards yet. Add some below.</td></tr>'}</tbody></table></div></section>
+  <section class="card"><h2>${owner ? "Cards" : "Your cards"}</h2><div class="tbl"><table>
+    <thead><tr><th>Card</th><th>Status</th><th>Shop</th>${owner ? "<th>Reseller</th>" : ""}<th>Product</th><th>Scans</th><th></th></tr></thead>
+    <tbody>${cardRows || `<tr><td colspan="7">${owner ? "No cards yet. Add some below." : "No cards yet. Ask The Growth Step to give you cards."}</td></tr>`}</tbody></table></div></section>
 
-  <section class="card"><h2>Shops</h2><div class="tbl"><table>
+  <section class="card"><h2>${owner ? "Shops" : "Your shops"}</h2><div class="tbl"><table>
     <thead><tr><th>Shop</th><th>Product</th><th>Cards</th><th>Scans</th><th></th></tr></thead>
     <tbody>${shopRows || '<tr><td colspan="5">No shops yet. Activate a card above.</td></tr>'}</tbody></table></div></section>
 
-  <form class="card" method="post" action="/admin/cards/add">
+  ${resellerSection}
+
+  ${owner ? `<form class="card" method="post" action="/admin/cards/add">
     <h2>Add more cards</h2>
     <p class="hint" style="margin:0 0 8px">New cards get the next numbers. Print them with links like /c/0011.</p>
     <div class="copy"><input name="count" type="number" min="1" max="500" value="10" style="max-width:120px"><button class="btn" type="submit">Add cards</button></div>
-  </form>`,
-  `(function(){var f=document.getElementById("activate");function sync(){var ex=f.shop_mode.value==="existing";document.getElementById("oldShop").hidden=!ex;document.getElementById("newShop").hidden=ex;document.getElementById("link").required=!ex;document.getElementById("cPage").hidden=f.product.value!=="C";}f.addEventListener("change",sync);sync();})();`);
+  </form>` : ""}`,
+  `(function(){var f=document.getElementById("activate");function sync(){var ex=f.shop_mode.value==="existing";document.getElementById("oldShop").hidden=!ex;document.getElementById("newShop").hidden=ex;document.getElementById("link").required=!ex;var cp=document.getElementById("cPage");if(cp)cp.hidden=f.product.value!=="C";}f.addEventListener("change",sync);sync();})();`, who);
 }
 
 export function adminResult({ title, shop, codes = [], setupUrl, origin, moved = [] }) {
@@ -287,10 +334,10 @@ function shopFields(s, colors, admin) {
     <label for="place_id">Google Place ID</label><input id="place_id" name="place_id" type="text" value="${esc(s.place_id)}">` : ""}`;
 }
 
-export function adminShopForm(s, colors, error = "") {
+export function adminShopForm(s, colors, error = "", owner = true) {
   return adminShell(`Edit ${s.name}`, `<form class="card" method="post" action="/admin/shop/${s.id}">
     <h2>Edit shop</h2>${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
-    ${shopFields(s, colors, true)}
+    ${shopFields(s, colors, owner)}
     <p style="margin:18px 0 0"><button class="btn" type="submit">Save</button> <a class="btn light" href="/admin">Cancel</a></p></form>`);
 }
 
@@ -317,4 +364,26 @@ export function qrPage(code, origin) {
     <p class="hint">Same link as the printed card, so scans are counted and upgrades carry over. Use it on WhatsApp, Instagram or stickers.</p>
   </section>`,
   `document.getElementById("png").onclick=function(){var img=new Image();img.onload=function(){var c=document.createElement("canvas");c.width=c.height=1200;var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,1200,1200);x.drawImage(img,0,0,1200,1200);var a=document.createElement("a");a.download="card-${esc(code)}-qr.png";a.href=c.toDataURL("image/png");a.click();};img.src="/qr/${esc(code)}.svg";};`);
+}
+
+export function resellerLoginPage({ name, phone, username, password, origin, isNew }) {
+  const loginUrl = `${origin}/admin`;
+  const text = `Hi ${name}, here is your login for The Growth Step review cards:\n\nLink: ${loginUrl}\nLogin ID: ${username}\nPassword: ${password}\n\nOpen the link, enter your login ID and password. You'll see your own cards and can activate them for shops.`;
+  const digits = String(phone || "").replace(/\D/g, "");
+  const wa = `https://wa.me/${digits ? "91" + digits.slice(-10) : ""}?text=${encodeURIComponent(text)}`;
+  return adminShell(isNew ? "Reseller added" : "New password", `
+  <section class="card">
+    <h2>${isNew ? "Reseller added" : "New password made"}: ${esc(name)}</h2>
+    <p class="hint" style="margin-top:0">Send these details to ${esc(name)} now. The password is shown only once. If it's lost, make a new one from the Resellers list.</p>
+    <table style="min-width:0"><tbody>
+      <tr><th>Login link</th><td><code>${esc(loginUrl)}</code></td></tr>
+      <tr><th>Login ID</th><td><code>${esc(username)}</code></td></tr>
+      <tr><th>Password</th><td><code style="font-size:16px">${esc(password)}</code></td></tr>
+    </tbody></table>
+    <p class="actions" style="margin-top:16px"><a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">Send on WhatsApp</a>
+      <button class="btn light" type="button" id="cp">Copy message</button></p>
+    <textarea id="msgtext" readonly rows="7" style="margin-top:10px;width:100%;font:13px ui-monospace,Menlo,monospace">${esc(text)}</textarea>
+  </section>
+  <p><a class="btn light" href="/admin#resellers">Back to dashboard</a></p>`,
+  `document.getElementById("cp").onclick=function(){var t=document.getElementById("msgtext");t.select();(navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject()).then(()=>this.textContent="Copied",()=>{document.execCommand&&document.execCommand("copy");this.textContent="Copied"})}`);
 }
