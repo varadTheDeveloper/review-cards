@@ -163,15 +163,16 @@ export function adminLogin(error = "") {
   return page("Review cards · Admin", `<div class="wrap"><form class="box" method="post" action="/admin/login" style="text-align:left">
     <h1 style="text-align:center">Review cards</h1><p style="text-align:center">Log in</p>
     ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
-    <label for="username">Reseller login ID</label><input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. ramesh.pune">
+    <label for="username">Reseller mobile number</label><input id="username" name="username" type="tel" inputmode="numeric" autocomplete="username" placeholder="98765 43210">
     <p class="hint">Owner: leave this empty and enter your PIN below.</p>
-    <label for="pin">Password or PIN</label><input id="pin" name="pin" type="password" autocomplete="current-password" required>
+    <label for="pin">PIN</label><input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" required>
     <p style="margin-top:14px"><button class="btn" type="submit" style="width:100%">Open dashboard</button></p>
   </form></div>`, { css: SIMPLE_CSS + ADMIN_CSS });
 }
 
 export function adminDashboard({ cards, shops, resellers = [], who = { role: "a" }, msg, err }) {
   const owner = who.role === "a";
+  const nextCode = String((cards.reduce((m, c) => Math.max(m, parseInt(c.code, 10) || 0), 0)) + 1).padStart(4, "0");
   const active = cards.filter((c) => c.status === "active").length;
   const scans = cards.reduce((a, c) => a + (c.scans || 0), 0);
   const shopOptions = shops.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
@@ -180,7 +181,6 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
     <td>${c.status === "active" ? '<span class="pill on">Active</span>' : '<span class="pill off">On shelf</span>'}</td>
     <td>${c.shop_name ? esc(c.shop_name) : "—"}</td>
     ${owner ? `<td>${c.reseller_name ? esc(c.reseller_name) : '<span class="hint">You</span>'}</td>` : ""}
-    <td>${c.status === "active" ? (c.product === "C" ? "Custom (C)" : "Ready-made (B)") : "—"}</td>
     <td class="num">${c.scans || 0}</td>
     <td><div class="actions">
       <a class="btn light small" href="/admin/card/${esc(c.code)}/qr">QR</a>
@@ -188,34 +188,35 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
       <form method="post" action="/admin/card/${esc(c.code)}/off" onsubmit="return confirm('Put card ${esc(c.code)} back on the shelf?')"><button class="btn light small" type="submit">Back to shelf</button></form>` : ""}
     </div></td></tr>`).join("");
   const shopRows = shops.map((s) => `<tr>
-    <td><b>${esc(s.name)}</b>${owner && s.reseller_name ? `<br><span class="hint">via ${esc(s.reseller_name)}</span>` : ""}</td><td>${s.product === "C" ? "Custom (C)" : "Ready-made (B)"}</td>
+    <td><b>${esc(s.name)}</b>${owner && s.reseller_name ? `<br><span class="hint">via ${esc(s.reseller_name)}</span>` : ""}</td>
     <td class="num">${s.card_count}</td><td class="num">${s.scan_total}</td>
     <td><div class="actions"><a class="btn light small" href="/admin/shop/${s.id}">Edit</a>
       <form method="post" action="/admin/shop/${s.id}/setup-link"><button class="btn light small" type="submit">Owner setup link</button></form></div></td></tr>`).join("");
 
   const resellerOptions = resellers.filter((r) => r.active).map((r) => `<option value="${r.id}">${esc(r.name)} (${esc(r.username)})</option>`).join("");
   const resellerRows = resellers.map((r) => `<tr>
-    <td><b>${esc(r.name)}</b>${r.phone ? `<br><span class="hint">${esc(r.phone)}</span>` : ""}</td>
+    <td><b>${esc(r.name)}</b></td>
     <td><code>${esc(r.username)}</code></td>
     <td class="num">${r.card_count}</td><td class="num">${r.active_count}</td><td class="num">${r.scan_total}</td>
     <td>${r.active ? '<span class="pill on">Active</span>' : '<span class="pill off">Off</span>'}</td>
     <td><div class="actions">
-      <form method="post" action="/admin/resellers/${r.id}/password" onsubmit="return confirm('Make a new password for ${esc(r.name)}? The old one stops working.')"><button class="btn light small" type="submit">New password</button></form>
+      <form method="post" action="/admin/resellers/${r.id}/password" onsubmit="return confirm('Make a new PIN for ${esc(r.name)}? The old one stops working.')"><button class="btn light small" type="submit">New PIN</button></form>
       <form method="post" action="/admin/resellers/${r.id}/toggle" onsubmit="return confirm('${r.active ? "Switch off" : "Switch on"} ${esc(r.name)}?')"><button class="btn light small" type="submit">${r.active ? "Switch off" : "Switch on"}</button></form>
     </div></td></tr>`).join("");
 
   const resellerSection = owner ? `
   <section class="card" id="resellers"><h2>Resellers</h2>
     <div class="tbl"><table>
-      <thead><tr><th>Reseller</th><th>Login ID</th><th>Cards</th><th>Active</th><th>Scans</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Reseller</th><th>Mobile (login)</th><th>Cards</th><th>Active</th><th>Scans</th><th>Status</th><th></th></tr></thead>
       <tbody>${resellerRows || '<tr><td colspan="7">No resellers yet. Add one below.</td></tr>'}</tbody></table></div>
   </section>
 
   <form class="card" method="post" action="/admin/resellers/assign">
     <h2>Give cards to a reseller</h2>
-    <p class="hint" style="margin:0 0 4px">They can then activate these cards themselves. Their shops stay theirs.</p>
+    <p class="hint" style="margin:0 0 4px">Only cards that are on the shelf (not active for a shop). The reseller can then activate them themselves.</p>
     <label for="as_cards">Card number(s)</label>
-    <input id="as_cards" name="cards" type="text" inputmode="numeric" placeholder="e.g. 0011-0015, 0036-0040" required>
+    <input id="as_cards" name="cards" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. 0011 to 0015, 0036 to 0040" required>
+    <p class="hint">Separate cards with a space or comma. For a range use "to" or a dash: 0011 to 0015.</p>
     <label for="as_r">Reseller</label>
     <select id="as_r" name="reseller_id">${resellerOptions}<option value="0">Nobody (back to my own stock)</option></select>
     <p style="margin:16px 0 0"><button class="btn" type="submit">Give cards</button></p>
@@ -225,10 +226,9 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
     <h2>Add a reseller</h2>
     <div class="row2">
       <div><label for="r_name">Name</label><input id="r_name" name="name" type="text" maxlength="80" required placeholder="Ramesh Patil"></div>
-      <div><label for="r_phone">Mobile (optional)</label><input id="r_phone" name="phone" type="tel" inputmode="tel" placeholder="98765 43210"></div>
+      <div><label for="r_phone">Mobile number (their login ID)</label><input id="r_phone" name="phone" type="tel" inputmode="numeric" required placeholder="98765 43210"></div>
     </div>
-    <label for="r_user">Login ID</label><input id="r_user" name="username" type="text" required autocapitalize="none" spellcheck="false" placeholder="ramesh.pune" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,29}">
-    <p class="hint">A password is made for them automatically. You'll see it once, with a WhatsApp button to send it.</p>
+    <p class="hint">A 4-digit PIN is made for them automatically. You'll see it once, with a WhatsApp button to send it.</p>
     <p style="margin:16px 0 0"><button class="btn" type="submit">Add reseller</button></p>
   </form>` : "";
 
@@ -243,7 +243,7 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
   <form class="card" id="activate" method="post" action="/admin/activate">
     <h2>Activate cards for a shop</h2>
     <label for="cards">Card number(s)</label>
-    <input id="cards" name="cards" type="text" inputmode="numeric" placeholder="e.g. 0003   or   0003, 0004   or   0003-0005" required>
+    <input id="cards" name="cards" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. 0003   or   0003 0004   or   0003 to 0005" required>
     <label>Shop</label>
     <div class="choice">
       <label><input type="radio" name="shop_mode" value="new" checked> New shop</label>
@@ -260,32 +260,26 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
       <label for="shop_id">Choose shop</label>
       <select id="shop_id" name="shop_id">${shopOptions}</select>
     </div>
-    ${owner ? `<label>Product</label>
-    <div class="choice">
-      <label><input type="radio" name="product" value="B" checked> Ready-made page (B)</label>
-      <label><input type="radio" name="product" value="C"> Custom page (C)</label>
-    </div>
-    <div id="cPage" hidden><label for="page_url">Custom page link</label><input id="page_url" name="page_url" type="url" placeholder="https://client-review.thegrowthstep.workers.dev/"></div>` : `<input type="hidden" name="product" value="B">`}
-    <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" name="reassign"> Move these cards even if they're active for another shop</label>
+    <input type="hidden" name="product" value="B">
     <p style="margin:16px 0 0"><button class="btn" type="submit">Activate</button></p>
   </form>
 
   <section class="card"><h2>${owner ? "Cards" : "Your cards"}</h2><div class="tbl"><table>
-    <thead><tr><th>Card</th><th>Status</th><th>Shop</th>${owner ? "<th>Reseller</th>" : ""}<th>Product</th><th>Scans</th><th></th></tr></thead>
+    <thead><tr><th>Card</th><th>Status</th><th>Shop</th>${owner ? "<th>Reseller</th>" : ""}<th>Scans</th><th></th></tr></thead>
     <tbody>${cardRows || `<tr><td colspan="7">${owner ? "No cards yet. Add some below." : "No cards yet. Ask The Growth Step to give you cards."}</td></tr>`}</tbody></table></div></section>
 
   <section class="card"><h2>${owner ? "Shops" : "Your shops"}</h2><div class="tbl"><table>
-    <thead><tr><th>Shop</th><th>Product</th><th>Cards</th><th>Scans</th><th></th></tr></thead>
-    <tbody>${shopRows || '<tr><td colspan="5">No shops yet. Activate a card above.</td></tr>'}</tbody></table></div></section>
+    <thead><tr><th>Shop</th><th>Cards</th><th>Scans</th><th></th></tr></thead>
+    <tbody>${shopRows || '<tr><td colspan="4">No shops yet. Activate a card above.</td></tr>'}</tbody></table></div></section>
 
   ${resellerSection}
 
   ${owner ? `<form class="card" method="post" action="/admin/cards/add">
     <h2>Add more cards</h2>
-    <p class="hint" style="margin:0 0 8px">New cards get the next numbers. Print them with links like /c/0011.</p>
+    <p class="hint" style="margin:0 0 8px">Only use this when you print a new batch. New cards continue after your highest card: the next one is <b>${esc(nextCode)}</b>.</p>
     <div class="copy"><input name="count" type="number" min="1" max="500" value="10" style="max-width:120px"><button class="btn" type="submit">Add cards</button></div>
   </form>` : ""}`,
-  `(function(){var f=document.getElementById("activate");function sync(){var ex=f.shop_mode.value==="existing";document.getElementById("oldShop").hidden=!ex;document.getElementById("newShop").hidden=ex;document.getElementById("link").required=!ex;var cp=document.getElementById("cPage");if(cp)cp.hidden=f.product.value!=="C";}f.addEventListener("change",sync);sync();})();`, who);
+  `(function(){var f=document.getElementById("activate");function sync(){var ex=f.shop_mode.value==="existing";document.getElementById("oldShop").hidden=!ex;document.getElementById("newShop").hidden=ex;document.getElementById("link").required=!ex;}f.addEventListener("change",sync);sync();})();`, who);
 }
 
 export function adminResult({ title, shop, codes = [], setupUrl, origin, moved = [] }) {
@@ -293,7 +287,7 @@ export function adminResult({ title, shop, codes = [], setupUrl, origin, moved =
   return adminShell(title, `
   <section class="card">
     <h2>${esc(title)}</h2>
-    <p><b>${esc(shop.name)}</b> · ${shop.product === "C" ? "Custom page (C)" : "Ready-made page (B)"}</p>
+    <p><b>${esc(shop.name)}</b></p>
     ${moved.length ? `<p class="hint">Moved from another shop: ${moved.map(esc).join(", ")}</p>` : ""}
     ${codes.length ? `<p>Card links: ${codes.map((c) => `<a href="/c/${esc(c)}" target="_blank" rel="noopener">${esc(origin)}/c/${esc(c)}</a>`).join("<br>")}</p>` : ""}
     ${!shop.place_id && !shop.review_url ? `<p class="err">No Google link saved for this shop yet. Edit the shop and add its Place ID.</p>` : ""}
@@ -325,12 +319,6 @@ function shopFields(s, colors, admin) {
     <label>Page colour</label>
     <div class="swatches">${colors.map((c) => `<label style="background:${c}"><input type="radio" name="color" value="${c}" ${(s.color || colors[0]) === c ? "checked" : ""} aria-label="Colour ${c}"><span></span></label>`).join("")}</div>
     ${admin ? `
-    <label>Product</label>
-    <div class="choice">
-      <label><input type="radio" name="product" value="B" ${s.product !== "C" ? "checked" : ""}> Ready-made page (B)</label>
-      <label><input type="radio" name="product" value="C" ${s.product === "C" ? "checked" : ""}> Custom page (C)</label>
-    </div>
-    <label for="page_url">Custom page link (only for C)</label><input id="page_url" name="page_url" type="url" value="${esc(s.page_url)}">
     <label for="place_id">Google Place ID</label><input id="place_id" name="place_id" type="text" value="${esc(s.place_id)}">` : ""}`;
 }
 
@@ -366,19 +354,18 @@ export function qrPage(code, origin) {
   `document.getElementById("png").onclick=function(){var img=new Image();img.onload=function(){var c=document.createElement("canvas");c.width=c.height=1200;var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,1200,1200);x.drawImage(img,0,0,1200,1200);var a=document.createElement("a");a.download="card-${esc(code)}-qr.png";a.href=c.toDataURL("image/png");a.click();};img.src="/qr/${esc(code)}.svg";};`);
 }
 
-export function resellerLoginPage({ name, phone, username, password, origin, isNew }) {
+export function resellerLoginPage({ name, phone, pin, origin, isNew }) {
   const loginUrl = `${origin}/admin`;
-  const text = `Hi ${name}, here is your login for The Growth Step review cards:\n\nLink: ${loginUrl}\nLogin ID: ${username}\nPassword: ${password}\n\nOpen the link, enter your login ID and password. You'll see your own cards and can activate them for shops.`;
-  const digits = String(phone || "").replace(/\D/g, "");
-  const wa = `https://wa.me/${digits ? "91" + digits.slice(-10) : ""}?text=${encodeURIComponent(text)}`;
-  return adminShell(isNew ? "Reseller added" : "New password", `
+  const text = `Hi ${name}, here is your login for The Growth Step review cards:\n\nLink: ${loginUrl}\nMobile number: ${phone}\nPIN: ${pin}\n\nOpen the link, enter your mobile number and PIN. You'll see your own cards and can activate them for shops. Please don't share your PIN.`;
+  const wa = `https://wa.me/91${String(phone).replace(/\D/g, "").slice(-10)}?text=${encodeURIComponent(text)}`;
+  return adminShell(isNew ? "Reseller added" : "New PIN", `
   <section class="card">
-    <h2>${isNew ? "Reseller added" : "New password made"}: ${esc(name)}</h2>
-    <p class="hint" style="margin-top:0">Send these details to ${esc(name)} now. The password is shown only once. If it's lost, make a new one from the Resellers list.</p>
+    <h2>${isNew ? "Reseller added" : "New PIN made"}: ${esc(name)}</h2>
+    <p class="hint" style="margin-top:0">Send these details to ${esc(name)} now. The PIN is shown only once. If it's lost, make a new one from the Resellers list.</p>
     <table style="min-width:0"><tbody>
       <tr><th>Login link</th><td><code>${esc(loginUrl)}</code></td></tr>
-      <tr><th>Login ID</th><td><code>${esc(username)}</code></td></tr>
-      <tr><th>Password</th><td><code style="font-size:16px">${esc(password)}</code></td></tr>
+      <tr><th>Mobile number</th><td><code>${esc(phone)}</code></td></tr>
+      <tr><th>PIN</th><td><code style="font-size:18px;letter-spacing:.15em">${esc(pin)}</code></td></tr>
     </tbody></table>
     <p class="actions" style="margin-top:16px"><a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">Send on WhatsApp</a>
       <button class="btn light" type="button" id="cp">Copy message</button></p>

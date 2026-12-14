@@ -2,7 +2,7 @@
 //
 //   /c/0001            customer scans a card -> shop page (B) or custom page (C)
 //   /c/0001/contact.vcf  "Save contact" for that shop
-//   /admin             your dashboard (PIN), or a reseller's dashboard (login ID + password)
+//   /admin             your dashboard (PIN), or a reseller's dashboard (mobile number + 4-digit PIN)
 //   /setup/<token>     shop owner fills in their own details (link expires)
 //   /qr/0001.svg       the card's QR code
 //
@@ -204,7 +204,9 @@ async function dashboard(env, url, who) {
 
 function parseCardList(text) {
   const out = new Set();
-  for (const part of String(text || "").split(/[\s,]+/).filter(Boolean)) {
+  // "0011 to 0015", "0011-0015", "0011 – 0015" are ranges; spaces, commas and semicolons separate cards.
+  const norm = String(text || "").toLowerCase().replace(/\s*(?:to|[-–—])\s*/g, "-");
+  for (const part of norm.split(/[\s,;]+/).filter(Boolean)) {
     const r = part.match(/^(\d{1,4})-(\d{1,4})$/);
     if (r) {
       let a = +r[1], b = +r[2];
@@ -212,7 +214,7 @@ function parseCardList(text) {
       if (b - a > 200) return { error: "That range is too big. Activate at most 200 cards at once." };
       for (let i = a; i <= b; i++) out.add(String(i).padStart(4, "0"));
     } else if (/^\d{1,4}$/.test(part)) out.add(part.padStart(4, "0"));
-    else return { error: `"${part}" isn't a card number. Use numbers like 0003, or a range like 0003-0005.` };
+    else return { error: `"${part}" isn't a card number. Use numbers like 0003, or a range like 0003 to 0005.` };
   }
   if (!out.size) return { error: "Enter at least one card number." };
   return { codes: [...out].sort() };
@@ -230,19 +232,15 @@ async function activate(request, env, url, who) {
   const missing = list.codes.filter((c) => !existing.some((e) => e.code === c && (owner || e.reseller_id === who.id)));
   if (missing.length) return back(owner ? `Card ${missing.join(", ")} doesn't exist yet. Add more cards first.` : `Card ${missing.join(", ")} isn't one of your cards.`);
   const busy = existing.filter((e) => e.status === "active");
-  const reassign = f.get("reassign") === "on";
-  if (busy.length && !reassign) return back(`Card ${busy.map((b) => b.code + " (" + b.shop_name + ")").join(", ")} is already active. Tick "move these cards" to reassign.`);
+  if (busy.length) return back(`Card ${busy.map((b) => b.code + " (" + b.shop_name + ")").join(", ")} is already active for a shop. To move it, press "Back to shelf" on that card first, then activate it again.`);
 
-  const product = owner && f.get("product") === "C" ? "C" : "B";   // custom pages (C) are made by the owner only
-  const pageUrl = String(f.get("page_url") || "").trim();
-  if (product === "C" && !/^https:\/\/[^\s]+$/.test(pageUrl)) return back("For a custom page (C), paste its link starting with https://");
+  const product = "B";   // every card opens the ready-made page
 
   let shop;
   const existingShopId = +f.get("shop_id") || 0;
   if (f.get("shop_mode") === "existing" && existingShopId) {
     shop = await shopFor(env, who, existingShopId);
     if (!shop) return back("That shop wasn't found.");
-    if (product === "C") await env.DB.prepare(`UPDATE shops SET product = 'C', page_url = ?, updated_at = ? WHERE id = ?`).bind(pageUrl, now(), shop.id).run();
   } else {
     const g = await resolveGoogleLink(String(f.get("link") || ""));
     if (g.error) return back(g.error);
@@ -253,7 +251,7 @@ async function activate(request, env, url, who) {
     const res = await env.DB.prepare(
       `INSERT INTO shops (name, place_id, review_url, product, page_url, color, setup_token, setup_expires, reseller_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(name, g.placeId || null, g.reviewUrl || null, product, product === "C" ? pageUrl : null, COLORS[0], token, t + SETUP_DAYS * 86400, owner ? null : who.id, t, t).run();
+    ).bind(name, g.placeId || null, g.reviewUrl || null, product, null, COLORS[0], token, t + SETUP_DAYS * 86400, owner ? null : who.id, t, t).run();
     shop = await env.DB.prepare(`SELECT * FROM shops WHERE id = ?`).bind(res.meta.last_row_id).first();
   }
 
@@ -281,39 +279,44 @@ async function addCards(request, env) {
 
 // ---------------------------------------------------------------- resellers (owner only)
 
-const PASS_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";   // no 0/o, 1/l/i to avoid mix-ups
-function newPassword() {
-  return [...crypto.getRandomValues(new Uint8Array(10))].map((b) => PASS_CHARS[b % PASS_CHARS.length]).join("");
+// Resellers log in with their 10-digit mobile number and a 4-digit PIN made by the system.
+function newPin() {
+  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 10000;
+  return String(n).padStart(4, "0");
 }
+const RESELLER_DAILY_FAILS = 10;   // wrong PINs per mobile number per 24 h before that login locks
 async function sha256Hex(text) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-// Passwords are generated by the system (about 50 bits), so a salted SHA-256 is enough,
-// together with the login rate limit.
+// A 4-digit PIN is short, so guessing is stopped by the login limits instead: 8 wrong tries per
+// device per 15 minutes, and 10 wrong PINs per mobile number per day (then locked for 24 h).
 async function hashPassword(salt, password) { return sha256Hex(salt + ":" + password); }
 
 async function addReseller(request, env, url) {
   const f = await request.formData();
   const name = String(f.get("name") || "").trim().slice(0, 80);
-  const phone = String(f.get("phone") || "").replace(/\D/g, "").slice(-10);
-  const username = String(f.get("username") || "").trim().toLowerCase();
+  const digits = String(f.get("phone") || "").replace(/\D/g, "");
+  const phone = digits.slice(-10);
   const back = (msg) => redirect(`/admin?err=${encodeURIComponent(msg)}#resellers`);
   if (!name) return back("Enter the reseller's name.");
-  if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(username)) return back("Login ID: 3 to 30 letters or numbers (dots, dashes and underscores allowed), e.g. ramesh.pune");
-  if (await env.DB.prepare(`SELECT id FROM resellers WHERE username = ?`).bind(username).first()) return back(`The login ID "${username}" is already taken.`);
-  const password = newPassword(), salt = randomHex(16);
+  if (phone.length !== 10) return back("Enter the reseller's 10-digit mobile number. It's their login ID.");
+  if (await env.DB.prepare(`SELECT id FROM resellers WHERE username = ?`).bind(phone).first()) return back(`A reseller with mobile ${phone} already exists.`);
+  const pin = newPin(), salt = randomHex(16);
   const res = await env.DB.prepare(`INSERT INTO resellers (name, phone, username, pass_salt, pass_hash, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)`)
-    .bind(name, phone ? "+91" + phone : null, username, salt, await hashPassword(salt, password), now()).run();
-  return html(resellerLoginPage({ name, phone, username, password, origin: url.origin, isNew: true, id: res.meta.last_row_id }), 200, noStore());
+    .bind(name, "+91" + phone, phone, salt, await hashPassword(salt, pin), now()).run();
+  return html(resellerLoginPage({ name, phone, pin, origin: url.origin, isNew: true, id: res.meta.last_row_id }), 200, noStore());
 }
 
 async function resetResellerPassword(env, url, id) {
   const r = await env.DB.prepare(`SELECT * FROM resellers WHERE id = ?`).bind(id).first();
   if (!r) return redirect("/admin#resellers");
-  const password = newPassword(), salt = randomHex(16);
-  await env.DB.prepare(`UPDATE resellers SET pass_salt = ?, pass_hash = ? WHERE id = ?`).bind(salt, await hashPassword(salt, password), id).run();
-  return html(resellerLoginPage({ name: r.name, phone: (r.phone || "").replace(/^\+91/, ""), username: r.username, password, origin: url.origin, isNew: false, id }), 200, noStore());
+  const pin = newPin(), salt = randomHex(16);
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE resellers SET pass_salt = ?, pass_hash = ? WHERE id = ?`).bind(salt, await hashPassword(salt, pin), id),
+    env.DB.prepare(`DELETE FROM auth_fails WHERE ip = ?`).bind("u:" + r.username),   // a new PIN also unlocks the login
+  ]);
+  return html(resellerLoginPage({ name: r.name, phone: r.username, pin, origin: url.origin, isNew: false, id }), 200, noStore());
 }
 
 async function assignCards(request, env) {
@@ -325,9 +328,12 @@ async function assignCards(request, env) {
   let r = null;
   if (rid) { r = await env.DB.prepare(`SELECT id, name FROM resellers WHERE id = ?`).bind(rid).first(); if (!r) return back("err", "Choose a reseller."); }
   const placeholders = list.codes.map(() => "?").join(",");
-  const rows = (await env.DB.prepare(`SELECT code FROM cards WHERE code IN (${placeholders})`).bind(...list.codes).all()).results;
+  const rows = (await env.DB.prepare(`SELECT c.code, c.status, s.name AS shop_name FROM cards c LEFT JOIN shops s ON s.id = c.shop_id WHERE c.code IN (${placeholders})`).bind(...list.codes).all()).results;
   const missing = list.codes.filter((c) => !rows.some((x) => x.code === c));
   if (missing.length) return back("err", `Card ${missing.join(", ")} doesn't exist yet. Add more cards first.`);
+  // Cards already working for a shop stay with whoever sold them: never hand them to a reseller by mistake.
+  const busy = rows.filter((x) => x.status === "active");
+  if (rid && busy.length) return back("err", `Card ${busy.map((b) => b.code + " (" + (b.shop_name || "a shop") + ")").join(", ")} is already active for a shop, so it can't be given to a reseller. Leave it out.`);
   await env.DB.batch(list.codes.map((c) => env.DB.prepare(`UPDATE cards SET reseller_id = ? WHERE code = ?`).bind(rid || null, c)));
   return back("msg", `${list.codes.length} card${list.codes.length > 1 ? "s" : ""} (${list.codes[0]}${list.codes.length > 1 ? "…" + list.codes[list.codes.length - 1] : ""}) ${r ? "given to " + r.name : "returned to your own stock"}.`);
 }
@@ -352,15 +358,12 @@ function cleanShopFields(f, colors, isAdmin = false) {
   const w = f.get("same_whatsapp") === "on" ? p : digits("whatsapp");
   if (w) v.whatsapp = "+91" + w.slice(-10);
   if (isAdmin) {
-    v.product = f.get("product") === "C" ? "C" : "B";
-    v.page_url = str("page_url", 300);
     const pid = str("place_id", 80);
     if (pid) v.place_id = pid;
   }
   if (!v.name) return { error: "Please enter the shop name.", values: v };
   if (p && p.length < 10) return { error: "The mobile number needs 10 digits.", values: v };
   if (w && w.length < 10) return { error: "The WhatsApp number needs 10 digits.", values: v };
-  if (isAdmin && v.product === "C" && !/^https:\/\/\S+$/.test(v.page_url)) return { error: "A custom page (C) needs its https:// link.", values: v };
   return { values: v };
 }
 
@@ -378,24 +381,29 @@ async function adminLoginPost(request, env) {
   const fails = await env.DB.prepare(`SELECT COUNT(*) AS n FROM auth_fails WHERE ip = ? AND ts > ?`).bind(ip, since).first();
   if (fails.n >= 8) return html(adminLogin("Too many wrong tries. Wait 15 minutes and try again."), 429, noStore());
   const f = await request.formData();
-  const username = String(f.get("username") || "").trim().toLowerCase();
-  const secret = String(f.get("pin") || "");
+  const typed = String(f.get("username") || "").replace(/\D/g, "");
+  const username = typed ? typed.slice(-10) : "";      // mobile number; +91 or spaces are fine
+  const secret = String(f.get("pin") || "").trim();
 
   let session = null;
   if (!username) {
     // owner
     if (env.ADMIN_PIN && (await sameText(secret, env.ADMIN_PIN))) session = "a.0";
   } else {
+    const ufails = await env.DB.prepare(`SELECT COUNT(*) AS n FROM auth_fails WHERE ip = ? AND ts > ?`).bind("u:" + username, now() - 86400).first();
+    if (ufails.n >= RESELLER_DAILY_FAILS) return html(adminLogin("This number is locked after too many wrong PINs. Ask The Growth Step for a new PIN, or try again tomorrow."), 429, noStore());
     const r = await env.DB.prepare(`SELECT id, pass_salt, pass_hash, active FROM resellers WHERE username = ?`).bind(username).first();
     const hash = await hashPassword(r ? r.pass_salt : "x", secret);
     if (r && r.active && (await sameText(hash, r.pass_hash))) session = "r." + r.id;
   }
   if (!session) {
-    await env.DB.batch([
+    const stmts = [
       env.DB.prepare(`INSERT INTO auth_fails (ip, ts) VALUES (?, ?)`).bind(ip, now()),
       env.DB.prepare(`DELETE FROM auth_fails WHERE ts < ?`).bind(now() - 86400),
-    ]);
-    return html(adminLogin(username ? "Wrong login ID or password." : "Wrong PIN."), 401, noStore());
+    ];
+    if (username) stmts.push(env.DB.prepare(`INSERT INTO auth_fails (ip, ts) VALUES (?, ?)`).bind("u:" + username, now()));
+    await env.DB.batch(stmts);
+    return html(adminLogin(username ? "Wrong mobile number or PIN." : "Wrong PIN."), 401, noStore());
   }
   const exp = now() + SESSION_HOURS * 3600;
   const body = `${session}.${exp}`;
