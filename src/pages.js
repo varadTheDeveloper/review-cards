@@ -163,9 +163,9 @@ export function adminLogin(error = "") {
   return page("Review cards · Admin", `<div class="wrap"><form class="box" method="post" action="/admin/login" style="text-align:left">
     <h1 style="text-align:center">Review cards</h1><p style="text-align:center">Log in</p>
     ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
-    <label for="username">Reseller login ID</label><input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. ramesh.pune">
+    <label for="username">Reseller mobile number</label><input id="username" name="username" type="tel" inputmode="numeric" autocomplete="username" placeholder="98765 43210">
     <p class="hint">Owner: leave this empty and enter your PIN below.</p>
-    <label for="pin">Password or PIN</label><input id="pin" name="pin" type="password" autocomplete="current-password" required>
+    <label for="pin">PIN</label><input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" required>
     <p style="margin-top:14px"><button class="btn" type="submit" style="width:100%">Open dashboard</button></p>
   </form></div>`, { css: SIMPLE_CSS + ADMIN_CSS });
 }
@@ -195,19 +195,19 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
 
   const resellerOptions = resellers.filter((r) => r.active).map((r) => `<option value="${r.id}">${esc(r.name)} (${esc(r.username)})</option>`).join("");
   const resellerRows = resellers.map((r) => `<tr>
-    <td><b>${esc(r.name)}</b>${r.phone ? `<br><span class="hint">${esc(r.phone)}</span>` : ""}</td>
+    <td><b>${esc(r.name)}</b></td>
     <td><code>${esc(r.username)}</code></td>
     <td class="num">${r.card_count}</td><td class="num">${r.active_count}</td><td class="num">${r.scan_total}</td>
     <td>${r.active ? '<span class="pill on">Active</span>' : '<span class="pill off">Off</span>'}</td>
     <td><div class="actions">
-      <form method="post" action="/admin/resellers/${r.id}/password" onsubmit="return confirm('Make a new password for ${esc(r.name)}? The old one stops working.')"><button class="btn light small" type="submit">New password</button></form>
+      <form method="post" action="/admin/resellers/${r.id}/password" onsubmit="return confirm('Make a new PIN for ${esc(r.name)}? The old one stops working.')"><button class="btn light small" type="submit">New PIN</button></form>
       <form method="post" action="/admin/resellers/${r.id}/toggle" onsubmit="return confirm('${r.active ? "Switch off" : "Switch on"} ${esc(r.name)}?')"><button class="btn light small" type="submit">${r.active ? "Switch off" : "Switch on"}</button></form>
     </div></td></tr>`).join("");
 
   const resellerSection = owner ? `
   <section class="card" id="resellers"><h2>Resellers</h2>
     <div class="tbl"><table>
-      <thead><tr><th>Reseller</th><th>Login ID</th><th>Cards</th><th>Active</th><th>Scans</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Reseller</th><th>Mobile (login)</th><th>Cards</th><th>Active</th><th>Scans</th><th>Status</th><th></th></tr></thead>
       <tbody>${resellerRows || '<tr><td colspan="7">No resellers yet. Add one below.</td></tr>'}</tbody></table></div>
   </section>
 
@@ -225,10 +225,9 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
     <h2>Add a reseller</h2>
     <div class="row2">
       <div><label for="r_name">Name</label><input id="r_name" name="name" type="text" maxlength="80" required placeholder="Ramesh Patil"></div>
-      <div><label for="r_phone">Mobile (optional)</label><input id="r_phone" name="phone" type="tel" inputmode="tel" placeholder="98765 43210"></div>
+      <div><label for="r_phone">Mobile number (their login ID)</label><input id="r_phone" name="phone" type="tel" inputmode="numeric" required placeholder="98765 43210"></div>
     </div>
-    <label for="r_user">Login ID</label><input id="r_user" name="username" type="text" required autocapitalize="none" spellcheck="false" placeholder="ramesh.pune" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,29}">
-    <p class="hint">A password is made for them automatically. You'll see it once, with a WhatsApp button to send it.</p>
+    <p class="hint">A 4-digit PIN is made for them automatically. You'll see it once, with a WhatsApp button to send it.</p>
     <p style="margin:16px 0 0"><button class="btn" type="submit">Add reseller</button></p>
   </form>` : "";
 
@@ -366,19 +365,18 @@ export function qrPage(code, origin) {
   `document.getElementById("png").onclick=function(){var img=new Image();img.onload=function(){var c=document.createElement("canvas");c.width=c.height=1200;var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,1200,1200);x.drawImage(img,0,0,1200,1200);var a=document.createElement("a");a.download="card-${esc(code)}-qr.png";a.href=c.toDataURL("image/png");a.click();};img.src="/qr/${esc(code)}.svg";};`);
 }
 
-export function resellerLoginPage({ name, phone, username, password, origin, isNew }) {
+export function resellerLoginPage({ name, phone, pin, origin, isNew }) {
   const loginUrl = `${origin}/admin`;
-  const text = `Hi ${name}, here is your login for The Growth Step review cards:\n\nLink: ${loginUrl}\nLogin ID: ${username}\nPassword: ${password}\n\nOpen the link, enter your login ID and password. You'll see your own cards and can activate them for shops.`;
-  const digits = String(phone || "").replace(/\D/g, "");
-  const wa = `https://wa.me/${digits ? "91" + digits.slice(-10) : ""}?text=${encodeURIComponent(text)}`;
-  return adminShell(isNew ? "Reseller added" : "New password", `
+  const text = `Hi ${name}, here is your login for The Growth Step review cards:\n\nLink: ${loginUrl}\nMobile number: ${phone}\nPIN: ${pin}\n\nOpen the link, enter your mobile number and PIN. You'll see your own cards and can activate them for shops. Please don't share your PIN.`;
+  const wa = `https://wa.me/91${String(phone).replace(/\D/g, "").slice(-10)}?text=${encodeURIComponent(text)}`;
+  return adminShell(isNew ? "Reseller added" : "New PIN", `
   <section class="card">
-    <h2>${isNew ? "Reseller added" : "New password made"}: ${esc(name)}</h2>
-    <p class="hint" style="margin-top:0">Send these details to ${esc(name)} now. The password is shown only once. If it's lost, make a new one from the Resellers list.</p>
+    <h2>${isNew ? "Reseller added" : "New PIN made"}: ${esc(name)}</h2>
+    <p class="hint" style="margin-top:0">Send these details to ${esc(name)} now. The PIN is shown only once. If it's lost, make a new one from the Resellers list.</p>
     <table style="min-width:0"><tbody>
       <tr><th>Login link</th><td><code>${esc(loginUrl)}</code></td></tr>
-      <tr><th>Login ID</th><td><code>${esc(username)}</code></td></tr>
-      <tr><th>Password</th><td><code style="font-size:16px">${esc(password)}</code></td></tr>
+      <tr><th>Mobile number</th><td><code>${esc(phone)}</code></td></tr>
+      <tr><th>PIN</th><td><code style="font-size:18px;letter-spacing:.15em">${esc(pin)}</code></td></tr>
     </tbody></table>
     <p class="actions" style="margin-top:16px"><a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">Send on WhatsApp</a>
       <button class="btn light" type="button" id="cp">Copy message</button></p>
