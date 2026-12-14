@@ -181,7 +181,6 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
     <td>${c.status === "active" ? '<span class="pill on">Active</span>' : '<span class="pill off">On shelf</span>'}</td>
     <td>${c.shop_name ? esc(c.shop_name) : "—"}</td>
     ${owner ? `<td>${c.reseller_name ? esc(c.reseller_name) : '<span class="hint">You</span>'}</td>` : ""}
-    <td>${c.status === "active" ? (c.product === "C" ? "Custom (C)" : "Ready-made (B)") : "—"}</td>
     <td class="num">${c.scans || 0}</td>
     <td><div class="actions">
       <a class="btn light small" href="/admin/card/${esc(c.code)}/qr">QR</a>
@@ -189,7 +188,7 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
       <form method="post" action="/admin/card/${esc(c.code)}/off" onsubmit="return confirm('Put card ${esc(c.code)} back on the shelf?')"><button class="btn light small" type="submit">Back to shelf</button></form>` : ""}
     </div></td></tr>`).join("");
   const shopRows = shops.map((s) => `<tr>
-    <td><b>${esc(s.name)}</b>${owner && s.reseller_name ? `<br><span class="hint">via ${esc(s.reseller_name)}</span>` : ""}</td><td>${s.product === "C" ? "Custom (C)" : "Ready-made (B)"}</td>
+    <td><b>${esc(s.name)}</b>${owner && s.reseller_name ? `<br><span class="hint">via ${esc(s.reseller_name)}</span>` : ""}</td>
     <td class="num">${s.card_count}</td><td class="num">${s.scan_total}</td>
     <td><div class="actions"><a class="btn light small" href="/admin/shop/${s.id}">Edit</a>
       <form method="post" action="/admin/shop/${s.id}/setup-link"><button class="btn light small" type="submit">Owner setup link</button></form></div></td></tr>`).join("");
@@ -260,23 +259,17 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
       <label for="shop_id">Choose shop</label>
       <select id="shop_id" name="shop_id">${shopOptions}</select>
     </div>
-    ${owner ? `<label>Product</label>
-    <div class="choice">
-      <label><input type="radio" name="product" value="B" checked> Ready-made page (B)</label>
-      <label><input type="radio" name="product" value="C"> Custom page (C)</label>
-    </div>
-    <div id="cPage" hidden><label for="page_url">Custom page link</label><input id="page_url" name="page_url" type="url" placeholder="https://client-review.thegrowthstep.workers.dev/"></div>` : `<input type="hidden" name="product" value="B">`}
-    <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" name="reassign"> Move these cards even if they're active for another shop</label>
+    <input type="hidden" name="product" value="B">
     <p style="margin:16px 0 0"><button class="btn" type="submit">Activate</button></p>
   </form>
 
   <section class="card"><h2>${owner ? "Cards" : "Your cards"}</h2><div class="tbl"><table>
-    <thead><tr><th>Card</th><th>Status</th><th>Shop</th>${owner ? "<th>Reseller</th>" : ""}<th>Product</th><th>Scans</th><th></th></tr></thead>
+    <thead><tr><th>Card</th><th>Status</th><th>Shop</th>${owner ? "<th>Reseller</th>" : ""}<th>Scans</th><th></th></tr></thead>
     <tbody>${cardRows || `<tr><td colspan="7">${owner ? "No cards yet. Add some below." : "No cards yet. Ask The Growth Step to give you cards."}</td></tr>`}</tbody></table></div></section>
 
   <section class="card"><h2>${owner ? "Shops" : "Your shops"}</h2><div class="tbl"><table>
-    <thead><tr><th>Shop</th><th>Product</th><th>Cards</th><th>Scans</th><th></th></tr></thead>
-    <tbody>${shopRows || '<tr><td colspan="5">No shops yet. Activate a card above.</td></tr>'}</tbody></table></div></section>
+    <thead><tr><th>Shop</th><th>Cards</th><th>Scans</th><th></th></tr></thead>
+    <tbody>${shopRows || '<tr><td colspan="4">No shops yet. Activate a card above.</td></tr>'}</tbody></table></div></section>
 
   ${resellerSection}
 
@@ -285,7 +278,7 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
     <p class="hint" style="margin:0 0 8px">Only use this when you print a new batch. New cards continue after your highest card: the next one is <b>${esc(nextCode)}</b>.</p>
     <div class="copy"><input name="count" type="number" min="1" max="500" value="10" style="max-width:120px"><button class="btn" type="submit">Add cards</button></div>
   </form>` : ""}`,
-  `(function(){var f=document.getElementById("activate");function sync(){var ex=f.shop_mode.value==="existing";document.getElementById("oldShop").hidden=!ex;document.getElementById("newShop").hidden=ex;document.getElementById("link").required=!ex;var cp=document.getElementById("cPage");if(cp)cp.hidden=f.product.value!=="C";}f.addEventListener("change",sync);sync();})();`, who);
+  `(function(){var f=document.getElementById("activate");function sync(){var ex=f.shop_mode.value==="existing";document.getElementById("oldShop").hidden=!ex;document.getElementById("newShop").hidden=ex;document.getElementById("link").required=!ex;}f.addEventListener("change",sync);sync();})();`, who);
 }
 
 export function adminResult({ title, shop, codes = [], setupUrl, origin, moved = [] }) {
@@ -293,7 +286,7 @@ export function adminResult({ title, shop, codes = [], setupUrl, origin, moved =
   return adminShell(title, `
   <section class="card">
     <h2>${esc(title)}</h2>
-    <p><b>${esc(shop.name)}</b> · ${shop.product === "C" ? "Custom page (C)" : "Ready-made page (B)"}</p>
+    <p><b>${esc(shop.name)}</b></p>
     ${moved.length ? `<p class="hint">Moved from another shop: ${moved.map(esc).join(", ")}</p>` : ""}
     ${codes.length ? `<p>Card links: ${codes.map((c) => `<a href="/c/${esc(c)}" target="_blank" rel="noopener">${esc(origin)}/c/${esc(c)}</a>`).join("<br>")}</p>` : ""}
     ${!shop.place_id && !shop.review_url ? `<p class="err">No Google link saved for this shop yet. Edit the shop and add its Place ID.</p>` : ""}
@@ -325,12 +318,6 @@ function shopFields(s, colors, admin) {
     <label>Page colour</label>
     <div class="swatches">${colors.map((c) => `<label style="background:${c}"><input type="radio" name="color" value="${c}" ${(s.color || colors[0]) === c ? "checked" : ""} aria-label="Colour ${c}"><span></span></label>`).join("")}</div>
     ${admin ? `
-    <label>Product</label>
-    <div class="choice">
-      <label><input type="radio" name="product" value="B" ${s.product !== "C" ? "checked" : ""}> Ready-made page (B)</label>
-      <label><input type="radio" name="product" value="C" ${s.product === "C" ? "checked" : ""}> Custom page (C)</label>
-    </div>
-    <label for="page_url">Custom page link (only for C)</label><input id="page_url" name="page_url" type="url" value="${esc(s.page_url)}">
     <label for="place_id">Google Place ID</label><input id="place_id" name="place_id" type="text" value="${esc(s.place_id)}">` : ""}`;
 }
 

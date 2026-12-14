@@ -230,19 +230,15 @@ async function activate(request, env, url, who) {
   const missing = list.codes.filter((c) => !existing.some((e) => e.code === c && (owner || e.reseller_id === who.id)));
   if (missing.length) return back(owner ? `Card ${missing.join(", ")} doesn't exist yet. Add more cards first.` : `Card ${missing.join(", ")} isn't one of your cards.`);
   const busy = existing.filter((e) => e.status === "active");
-  const reassign = f.get("reassign") === "on";
-  if (busy.length && !reassign) return back(`Card ${busy.map((b) => b.code + " (" + b.shop_name + ")").join(", ")} is already active. Tick "move these cards" to reassign.`);
+  if (busy.length) return back(`Card ${busy.map((b) => b.code + " (" + b.shop_name + ")").join(", ")} is already active for a shop. To move it, press "Back to shelf" on that card first, then activate it again.`);
 
-  const product = owner && f.get("product") === "C" ? "C" : "B";   // custom pages (C) are made by the owner only
-  const pageUrl = String(f.get("page_url") || "").trim();
-  if (product === "C" && !/^https:\/\/[^\s]+$/.test(pageUrl)) return back("For a custom page (C), paste its link starting with https://");
+  const product = "B";   // every card opens the ready-made page
 
   let shop;
   const existingShopId = +f.get("shop_id") || 0;
   if (f.get("shop_mode") === "existing" && existingShopId) {
     shop = await shopFor(env, who, existingShopId);
     if (!shop) return back("That shop wasn't found.");
-    if (product === "C") await env.DB.prepare(`UPDATE shops SET product = 'C', page_url = ?, updated_at = ? WHERE id = ?`).bind(pageUrl, now(), shop.id).run();
   } else {
     const g = await resolveGoogleLink(String(f.get("link") || ""));
     if (g.error) return back(g.error);
@@ -253,7 +249,7 @@ async function activate(request, env, url, who) {
     const res = await env.DB.prepare(
       `INSERT INTO shops (name, place_id, review_url, product, page_url, color, setup_token, setup_expires, reseller_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(name, g.placeId || null, g.reviewUrl || null, product, product === "C" ? pageUrl : null, COLORS[0], token, t + SETUP_DAYS * 86400, owner ? null : who.id, t, t).run();
+    ).bind(name, g.placeId || null, g.reviewUrl || null, product, null, COLORS[0], token, t + SETUP_DAYS * 86400, owner ? null : who.id, t, t).run();
     shop = await env.DB.prepare(`SELECT * FROM shops WHERE id = ?`).bind(res.meta.last_row_id).first();
   }
 
@@ -360,15 +356,12 @@ function cleanShopFields(f, colors, isAdmin = false) {
   const w = f.get("same_whatsapp") === "on" ? p : digits("whatsapp");
   if (w) v.whatsapp = "+91" + w.slice(-10);
   if (isAdmin) {
-    v.product = f.get("product") === "C" ? "C" : "B";
-    v.page_url = str("page_url", 300);
     const pid = str("place_id", 80);
     if (pid) v.place_id = pid;
   }
   if (!v.name) return { error: "Please enter the shop name.", values: v };
   if (p && p.length < 10) return { error: "The mobile number needs 10 digits.", values: v };
   if (w && w.length < 10) return { error: "The WhatsApp number needs 10 digits.", values: v };
-  if (isAdmin && v.product === "C" && !/^https:\/\/\S+$/.test(v.page_url)) return { error: "A custom page (C) needs its https:// link.", values: v };
   return { values: v };
 }
 
