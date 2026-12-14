@@ -330,9 +330,12 @@ async function assignCards(request, env) {
   let r = null;
   if (rid) { r = await env.DB.prepare(`SELECT id, name FROM resellers WHERE id = ?`).bind(rid).first(); if (!r) return back("err", "Choose a reseller."); }
   const placeholders = list.codes.map(() => "?").join(",");
-  const rows = (await env.DB.prepare(`SELECT code FROM cards WHERE code IN (${placeholders})`).bind(...list.codes).all()).results;
+  const rows = (await env.DB.prepare(`SELECT c.code, c.status, s.name AS shop_name FROM cards c LEFT JOIN shops s ON s.id = c.shop_id WHERE c.code IN (${placeholders})`).bind(...list.codes).all()).results;
   const missing = list.codes.filter((c) => !rows.some((x) => x.code === c));
   if (missing.length) return back("err", `Card ${missing.join(", ")} doesn't exist yet. Add more cards first.`);
+  // Cards already working for a shop stay with whoever sold them: never hand them to a reseller by mistake.
+  const busy = rows.filter((x) => x.status === "active");
+  if (rid && busy.length) return back("err", `Card ${busy.map((b) => b.code + " (" + (b.shop_name || "a shop") + ")").join(", ")} is already active for a shop, so it can't be given to a reseller. Leave it out.`);
   await env.DB.batch(list.codes.map((c) => env.DB.prepare(`UPDATE cards SET reseller_id = ? WHERE code = ?`).bind(rid || null, c)));
   return back("msg", `${list.codes.length} card${list.codes.length > 1 ? "s" : ""} (${list.codes[0]}${list.codes.length > 1 ? "…" + list.codes[list.codes.length - 1] : ""}) ${r ? "given to " + r.name : "returned to your own stock"}.`);
 }

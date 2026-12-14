@@ -172,6 +172,7 @@ export function adminLogin(error = "") {
 
 export function adminDashboard({ cards, shops, resellers = [], who = { role: "a" }, msg, err }) {
   const owner = who.role === "a";
+  const nextCode = String((cards.reduce((m, c) => Math.max(m, parseInt(c.code, 10) || 0), 0)) + 1).padStart(4, "0");
   const active = cards.filter((c) => c.status === "active").length;
   const scans = cards.reduce((a, c) => a + (c.scans || 0), 0);
   const shopOptions = shops.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
@@ -213,7 +214,7 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
 
   <form class="card" method="post" action="/admin/resellers/assign">
     <h2>Give cards to a reseller</h2>
-    <p class="hint" style="margin:0 0 4px">They can then activate these cards themselves. Their shops stay theirs.</p>
+    <p class="hint" style="margin:0 0 4px">Only cards that are on the shelf (not active for a shop). The reseller can then activate them themselves.</p>
     <label for="as_cards">Card number(s)</label>
     <input id="as_cards" name="cards" type="text" inputmode="numeric" placeholder="e.g. 0011-0015, 0036-0040" required>
     <label for="as_r">Reseller</label>
@@ -281,7 +282,7 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
 
   ${owner ? `<form class="card" method="post" action="/admin/cards/add">
     <h2>Add more cards</h2>
-    <p class="hint" style="margin:0 0 8px">New cards get the next numbers. Print them with links like /c/0011.</p>
+    <p class="hint" style="margin:0 0 8px">Only use this when you print a new batch. New cards continue after your highest card: the next one is <b>${esc(nextCode)}</b>.</p>
     <div class="copy"><input name="count" type="number" min="1" max="500" value="10" style="max-width:120px"><button class="btn" type="submit">Add cards</button></div>
   </form>` : ""}`,
   `(function(){var f=document.getElementById("activate");function sync(){var ex=f.shop_mode.value==="existing";document.getElementById("oldShop").hidden=!ex;document.getElementById("newShop").hidden=ex;document.getElementById("link").required=!ex;var cp=document.getElementById("cPage");if(cp)cp.hidden=f.product.value!=="C";}f.addEventListener("change",sync);sync();})();`, who);
