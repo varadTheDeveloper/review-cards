@@ -204,7 +204,9 @@ async function dashboard(env, url, who) {
 
 function parseCardList(text) {
   const out = new Set();
-  for (const part of String(text || "").split(/[\s,]+/).filter(Boolean)) {
+  // "0011 to 0015", "0011-0015", "0011 – 0015" are ranges; spaces, commas and semicolons separate cards.
+  const norm = String(text || "").toLowerCase().replace(/\s*(?:to|[-–—])\s*/g, "-");
+  for (const part of norm.split(/[\s,;]+/).filter(Boolean)) {
     const r = part.match(/^(\d{1,4})-(\d{1,4})$/);
     if (r) {
       let a = +r[1], b = +r[2];
@@ -212,7 +214,7 @@ function parseCardList(text) {
       if (b - a > 200) return { error: "That range is too big. Activate at most 200 cards at once." };
       for (let i = a; i <= b; i++) out.add(String(i).padStart(4, "0"));
     } else if (/^\d{1,4}$/.test(part)) out.add(part.padStart(4, "0"));
-    else return { error: `"${part}" isn't a card number. Use numbers like 0003, or a range like 0003-0005.` };
+    else return { error: `"${part}" isn't a card number. Use numbers like 0003, or a range like 0003 to 0005.` };
   }
   if (!out.size) return { error: "Enter at least one card number." };
   return { codes: [...out].sort() };

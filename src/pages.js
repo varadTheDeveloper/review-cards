@@ -215,7 +215,8 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
     <h2>Give cards to a reseller</h2>
     <p class="hint" style="margin:0 0 4px">Only cards that are on the shelf (not active for a shop). The reseller can then activate them themselves.</p>
     <label for="as_cards">Card number(s)</label>
-    <input id="as_cards" name="cards" type="text" inputmode="numeric" placeholder="e.g. 0011-0015, 0036-0040" required>
+    <input id="as_cards" name="cards" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. 0011 to 0015, 0036 to 0040" required>
+    <p class="hint">Separate cards with a space or comma. For a range use "to" or a dash: 0011 to 0015.</p>
     <label for="as_r">Reseller</label>
     <select id="as_r" name="reseller_id">${resellerOptions}<option value="0">Nobody (back to my own stock)</option></select>
     <p style="margin:16px 0 0"><button class="btn" type="submit">Give cards</button></p>
@@ -242,7 +243,7 @@ export function adminDashboard({ cards, shops, resellers = [], who = { role: "a"
   <form class="card" id="activate" method="post" action="/admin/activate">
     <h2>Activate cards for a shop</h2>
     <label for="cards">Card number(s)</label>
-    <input id="cards" name="cards" type="text" inputmode="numeric" placeholder="e.g. 0003   or   0003, 0004   or   0003-0005" required>
+    <input id="cards" name="cards" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. 0003   or   0003 0004   or   0003 to 0005" required>
     <label>Shop</label>
     <div class="choice">
       <label><input type="radio" name="shop_mode" value="new" checked> New shop</label>
